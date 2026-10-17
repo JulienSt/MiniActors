@@ -1,6 +1,6 @@
 import sbtcrossproject.CrossPlugin.autoImport.{crossProject, CrossType}
 
-ThisBuild / organization      := "miniactors"
+ThisBuild / organization      := "com.julienstengel"
 ThisBuild / version           := IO.read((ThisBuild / baseDirectory).value / "version.txt").trim
 ThisBuild / scalaVersion      := "3.9.0"
 ThisBuild / publishMavenStyle := true

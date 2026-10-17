@@ -21,8 +21,8 @@ it together with its own sources.
 
 ```scala
 libraryDependencies ++= Seq(
-  "miniactors" %%% "miniactors-core"   % "0.6.0",
-  "miniactors" %%% "miniactors-native" % "0.6.0",
+  "com.julienstengel" %%% "miniactors-core"   % "0.6.0",
+  "com.julienstengel" %%% "miniactors-native" % "0.6.0",
 )
 ```
 

@@ -1,0 +1,92 @@
+package com.julienstengel.miniactors
+
+import java.util.concurrent.atomic.{AtomicInteger, AtomicLong}
+
+/** Selects which worker receives a routed message. */
+trait WorkerPicker {
+  /** Select an index for the current worker group.
+    *
+    * @param workerCount number of available workers
+    * @return index of the selected worker within `[0, workerCount)`
+    */
+  def pick(workerCount: Int): Int
+}
+
+object WorkerPicker {
+
+  /** Select workers in a rotating order so sustained traffic is spread across the group.
+    *
+    * @return picker that advances one position per selection
+    */
+  def roundRobin: WorkerPicker = new WorkerPicker {
+    private val counter: AtomicInteger = new AtomicInteger(0)
+    def pick(workerCount: Int): Int = {
+      Math.floorMod(counter.getAndIncrement(), workerCount)
+    }
+  }
+
+  /** Select a random worker independently for each message, without a shared counter.
+    *
+    * @return picker backed by the platform thread-local random generator
+    */
+  def random: WorkerPicker = new WorkerPicker {
+    def pick(workerCount: Int): Int = {
+      java.util.concurrent.ThreadLocalRandom.current().nextInt(workerCount)
+    }
+  }
+
+  /** SplitMix64 hash of an atomic sequence counter.
+    * Lower contention than AtomicInteger round-robin under high
+    * producer counts because the counter increment is the only
+    * contended op, and the mix spreads values well.
+    *
+    * @return picker that hashes an atomic sequence into worker indexes
+    */
+  def xorShift: WorkerPicker = new WorkerPicker {
+    private val seq: AtomicLong = new AtomicLong(0L)
+
+    def pick(workerCount: Int): Int = {
+      val z = mix64(seq.getAndIncrement())
+      Math.floorMod(z, workerCount.toLong).toInt
+    }
+
+    private def mix64(n: Long): Long = {
+      var z = n
+      z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L
+      z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL
+      z ^ (z >>> 31)
+    }
+  }
+
+  /** Stays on the same worker for `burstSize` picks per thread,
+    * then reseeds. Good for cache locality when producers send
+    * bursts of related messages.
+    *
+    * @param burstSize picks retained on one worker per thread before reselection
+    * @return picker that favors worker reuse within each producer thread
+    */
+  def threadSticky(burstSize: Int = 16): WorkerPicker = new WorkerPicker {
+    private class StickyState {
+      var currentWorker: Int = 0
+      var remaining: Int = 0
+    }
+
+    // The classic initialValue override instead of ThreadLocal.withInitial:
+    // Scala Native's javalib does not ship the Supplier-based factory, so the
+    // withInitial form fails to LINK the moment Native code reaches this
+    // picker — the override keeps it usable on every platform.
+    private val state: ThreadLocal[StickyState] = new ThreadLocal[StickyState] {
+      override def initialValue(): StickyState = new StickyState
+    }
+
+    def pick(workerCount: Int): Int = {
+      val s = state.get()
+      if (s.remaining <= 0 || s.currentWorker >= workerCount) {
+        s.currentWorker = java.util.concurrent.ThreadLocalRandom.current().nextInt(workerCount)
+        s.remaining = burstSize
+      }
+      s.remaining -= 1
+      s.currentWorker
+    }
+  }
+}

@@ -1,7 +1,0 @@
-package miniactors
-
-/** Scalar prewarm plan, reserved by the domain before acquiring any Native system.
-  * @param workerWord actual already issued directory address word
-  * @param capacity requested bounded RejectNew mailbox capacity
-  */
-final case class PreparedMailbox(workerWord: Long, capacity: Int)
