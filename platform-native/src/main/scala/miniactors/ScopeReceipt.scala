@@ -1,0 +1,7 @@
+package miniactors
+
+/** Compact terminal values, retained after live system/mailbox ownership is released. */
+enum ScopeReceipt {
+  case NotAcquired(failure: Option[ScopeFailure])
+  case SystemTerminated(workerCompletions: Vector[WorkerCompletion], failure: Option[ScopeFailure])
+}
