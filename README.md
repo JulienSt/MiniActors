@@ -75,3 +75,15 @@ The build names no repository. `publish` reads its target from the environment:
   for that repository.
 
 Without `MINIACTORS_PUBLISH_URL`, only `publishLocal` has a target.
+
+## License
+
+MiniActors is licensed under the GNU General Public License version 3 only,
+with the Classpath Exception (`GPL-3.0-only WITH Classpath-exception-2.0`, see
+`LICENSE`). The exception lets you link MiniActors, statically or dynamically,
+into software under any license; changes to MiniActors itself stay under the
+GPL when you distribute them. Contributions are accepted under the contributor
+agreement described in `CONTRIBUTING.md`.
+
+"MiniActors" is a trademark of Julien Stengel. The license covers the code, not
+the name.

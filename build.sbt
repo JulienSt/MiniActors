@@ -4,6 +4,7 @@ ThisBuild / organization      := "com.julienstengel"
 ThisBuild / version           := IO.read((ThisBuild / baseDirectory).value / "version.txt").trim
 ThisBuild / scalaVersion      := "3.9.0"
 ThisBuild / publishMavenStyle := true
+ThisBuild / licenses          := Seq("GPL-3.0-only WITH Classpath-exception-2.0" -> url("https://www.gnu.org/licenses/gpl-3.0.html"))
 
 ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
