@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Actual cell-owned ref with a nonblocking read of its immutable committed payload.

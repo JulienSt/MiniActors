@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Actual owner selection, distinct from original admission and physical completion. */

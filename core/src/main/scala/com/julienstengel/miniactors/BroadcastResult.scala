@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Outcome of [[AbstractDispatcher.broadcast]]: how many of the group's

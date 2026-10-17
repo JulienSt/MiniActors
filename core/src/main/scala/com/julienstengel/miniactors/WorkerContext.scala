@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Per-message capability handed to a worker's behavior: its own identity, the shared scheduler, and the ability to spawn

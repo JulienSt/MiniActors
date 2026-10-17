@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Handle to one timer registration, returned by every `Scheduler` and

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 package com.julienstengel.miniactors
 
 /** Root handle of a platform's actor runtime: spawns workers, owns the shared scheduler, and drives shutdown. Each platform (JVM,

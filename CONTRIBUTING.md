@@ -53,8 +53,9 @@ Every source file starts with the line
 // SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
 ```
 
-Vendored third-party files keep their own license and are listed in
-`NOTICE`.
+`sbt checkSpdxHeaders` fails when an own Scala, Java, C or sbt source lacks it, and
+`sbt test` runs that check first. Vendored third-party files keep their own
+license and are listed in `NOTICE`.
 
 ## Trademark
 

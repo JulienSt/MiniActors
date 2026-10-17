@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0
+
 import sbtcrossproject.CrossPlugin.autoImport.{crossProject, CrossType}
 
 ThisBuild / organization      := "com.julienstengel"
@@ -34,6 +36,11 @@ lazy val publishSettings = Seq(
   pomIncludeRepository   := (_ => false),
   Test / publishArtifact := false
 )
+
+lazy val checkSpdxHeaders =
+  taskKey[Seq[File]]("Fail unless every Scala, Java, C and sbt source starts with the SPDX license header.")
+
+val spdxHeader = "// SPDX-License-Identifier: GPL-3.0-only WITH Classpath-exception-2.0"
 
 lazy val core = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   .crossType(CrossType.Pure)
@@ -73,11 +80,27 @@ lazy val root = project
   .settings(
     name           := "miniactors",
     publish / skip := true,
+    checkSpdxHeaders := {
+      val base        = (ThisBuild / baseDirectory).value
+      val buildOutput = "target" || ".git" || ".bsp" || ".bloop" || ".metals" || ".idea" || ".scala-build"
+      val sources = base
+        .descendantsExcept("*.scala" || "*.java" || "*.c" || "*.h" || "*.sbt", buildOutput)
+        .get
+        .filter { file =>
+          val path = IO.relativize(base, file).getOrElse(file.getPath)
+          !path.startsWith("project/project/") && file.getName != "metals.sbt"
+        }
+      val missing = sources.filterNot(file => IO.readLines(file).headOption.contains(spdxHeader))
+      if (missing.nonEmpty)
+        sys.error(s"${missing.size} sources lack the line '$spdxHeader':\n" + missing.sorted.mkString("\n"))
+      sources
+    },
     // Aggregating `test` lets sbt link every Scala Native test binary concurrently, which can exhaust the build JVM
     // before a test starts. The root command runs the module suites one after another instead.
     Test / test / aggregate := false,
     Test / test := Def
       .sequential(
+        checkSpdxHeaders,
         coreJVM / Test / test,
         coreJS / Test / test,
         coreNative / Test / test,
