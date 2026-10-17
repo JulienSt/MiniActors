@@ -56,7 +56,8 @@ accepts `succeed(value)` or `fail(cause)`; later completions return
 
 ## Building
 
-The build needs only sbt and public plugins.
+The build needs only sbt and public plugins. MiniActors is built from source; no artifacts are published to Maven
+Central, so consumers run `sbt publishLocal` here first.
 
 ```sh
 sbt test          # core on JVM, Scala.js and Scala Native, then platform-native
