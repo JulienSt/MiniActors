@@ -4,7 +4,7 @@ package com.julienstengel.miniactors
 
 /** What one reply did to a [[Collector]], so a replier that cannot pass a value on (a `PostStop` handler that must
   * return a behavior, say) still has a decision to make: its reply may have been one of several, the one that
-  * released every waiter, or one that nobody waits for any more.
+  * released every waiter, or one that nobody waits for any more. Every receipt names a stored reply.
   *
   * The first reply is the receipt with `received == 1`; for a single-reply collector that is `Completed`.
   */
@@ -31,19 +31,18 @@ enum CollectorReceipt {
     */
   case LateAfterTimeout(received: Int, expected: Int)
 
-  /** The collector already held `expected` replies; this one is refused and not stored.
+  /** The collector already held `expected` replies before this one. The reply is still stored and counted, so
+    * `received` exceeds `expected`, but no waiter is woken by it.
     *
+    * @param received replies stored, this one included
     * @param expected replies the collector had already received
     */
-  case LateAfterCompletion(expected: Int)
+  case LateAfterCompletion(received: Int, expected: Int)
 
-  /** The delivery outcome that [[ReplyRef.succeed]] and [[ReplyRef.fail]] report for this receipt: every stored
-    * reply is `Enqueued`, a refused one is `RejectedFull` because the collector's capacity is `expected`.
+  /** The delivery outcome that [[ReplyRef.succeed]] and [[ReplyRef.fail]] report for this receipt. Every receipt
+    * names a stored reply, so the plain reply channel answers `Enqueued` for all of them.
     *
     * @return the admission outcome seen through the plain reply channel
     */
-  def sendResult: SendResult = this match {
-    case LateAfterCompletion(_) => SendResult.RejectedFull
-    case Collected(_, _) | Completed(_) | LateAfterTimeout(_, _) => SendResult.Enqueued
-  }
+  def sendResult: SendResult = SendResult.Enqueued
 }

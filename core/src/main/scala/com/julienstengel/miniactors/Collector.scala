@@ -38,7 +38,7 @@ trait Collector[A] extends ReplyRef[A] {
   /** Store one reply and say what it did to this collector. The plain [[ReplyRef]] channel can only answer with a
     * [[SendResult]], so a replier that holds the collector itself uses this to tell its reply apart: still
     * collecting, the reply that completed the collector, a reply that arrived after a bounded wait had timed out,
-    * or a reply refused because `expected` replies were already stored.
+    * or a reply that arrived after `expected` replies were already stored. Every reply is stored and counted.
     *
     * @param reply the successful value on the right or the failure on the left
     * @return the receipt for this reply
@@ -48,21 +48,21 @@ trait Collector[A] extends ReplyRef[A] {
   /** Store `value` as a successful reply; [[offer]] tells the caller more than this channel can.
     *
     * @param value successful reply to retain
-    * @return `Enqueued` when the reply is stored, `RejectedFull` when `expected` replies were already stored
+    * @return `Enqueued` once the reply is stored
     */
   def succeed(value: A): SendResult = offer(Right(value)).sendResult
 
   /** Store `error` as a failed reply; it counts toward `expected` exactly like a successful one.
     *
     * @param error failure reply to retain
-    * @return `Enqueued` when the reply is stored, `RejectedFull` when `expected` replies were already stored
+    * @return `Enqueued` once the reply is stored
     */
   def fail(error: Throwable): SendResult = offer(Left(error)).sendResult
 
   /** Await the actual expected reply count without waiting for a worker to terminate.
     * Successful and failed replies both complete this wait; a timeout or interruption
-    * does not cancel the collector or prevent subsequent replies up to `expected`. After a
-    * timeout every later stored reply is receipted as [[CollectorReceipt.LateAfterTimeout]].
+    * does not cancel the collector or prevent subsequent replies and overflow storage. After
+    * a timeout every later reply up to `expected` is receipted as [[CollectorReceipt.LateAfterTimeout]].
     * A completed or nonpositive-budget call only polls the current count. Pending
     * blocking waits require JVM or Native support; JavaScript returns the platform's
     * unsupported-blocking failure instead of spinning its event loop.
@@ -119,27 +119,25 @@ object Collector {
     private val completion = Promise[Vector[Either[Throwable, A]]]()
     private val interruptions = catchingPromiscuously[Nothing](classOf[InterruptedException])
 
-    /** Append `reply` unless `expected` replies are already stored; a lost compare-and-swap retries against the
-      * ledger that won, so concurrent repliers get exactly one `Completed` between them.
+    /** Append `reply`; a lost compare-and-swap retries against the ledger that won, so every reply gets its own
+      * position and concurrent repliers get exactly one `Completed` (position `expected`) between them.
       * @param reply the successful value on the right or the failure on the left
       * @return the receipt naming the ledger state this reply landed in
       */
     @tailrec
     final def offer(reply: Either[Throwable, A]): CollectorReceipt = {
       val current = ledger.get()
-      if (current.replies.size >= expected) CollectorReceipt.LateAfterCompletion(expected)
+      val next = current.copy(replies = current.replies :+ reply)
+      if (!ledger.compareAndSet(current, next)) offer(reply)
       else {
-        val next = current.copy(replies = current.replies :+ reply)
-        if (!ledger.compareAndSet(current, next)) offer(reply)
-        else {
-          val received = next.replies.size
-          if (received == expected) {
-            val _ = completion.trySuccess(next.replies)
-          }
-          if (next.timedOut) CollectorReceipt.LateAfterTimeout(received, expected)
-          else if (received == expected) CollectorReceipt.Completed(expected)
-          else CollectorReceipt.Collected(received, expected)
+        val received = next.replies.size
+        if (received == expected) {
+          val _ = completion.trySuccess(next.replies)
         }
+        if (received > expected) CollectorReceipt.LateAfterCompletion(received, expected)
+        else if (next.timedOut) CollectorReceipt.LateAfterTimeout(received, expected)
+        else if (received == expected) CollectorReceipt.Completed(expected)
+        else CollectorReceipt.Collected(received, expected)
       }
     }
 

@@ -78,18 +78,17 @@ class CollectorSpec extends AnyFlatSpec with Matchers {
     c.replies shouldBe Seq(Right("ok1"), Left(err), Right("ok2"))
   }
 
-  // --- Late replies after `expected` ---
+  // --- Overflow (more replies than expected) ---
 
-  it should "refuse replies after expected with RejectedFull and keep the completed replies" in {
+  it should "accept more replies than expected" in {
     val c = Collector[Int](1)
     c.succeed(1) shouldBe SendResult.Enqueued
     c.isDone shouldBe true
 
-    c.succeed(2) shouldBe SendResult.RejectedFull
-    c.fail(new IllegalStateException("late")) shouldBe SendResult.RejectedFull
-    c.received shouldBe 1
+    c.succeed(2) shouldBe SendResult.Enqueued
+    c.received shouldBe 2
     c.isDone shouldBe true
-    c.replies shouldBe Seq(Right(1))
+    c.successes shouldBe Seq(1, 2)
   }
 
   // --- Receipts ---
@@ -109,22 +108,23 @@ class CollectorSpec extends AnyFlatSpec with Matchers {
     c.isDone shouldBe true
   }
 
-  it should "report a write after expected as LateAfterCompletion without storing it" in {
+  it should "report and still store a write after expected as LateAfterCompletion" in {
     val c = Collector[Int](2)
+    val late = new IllegalStateException("late")
     c.offer(Right(1)) shouldBe CollectorReceipt.Collected(received = 1, expected = 2)
     c.offer(Right(2)) shouldBe CollectorReceipt.Completed(expected = 2)
-    c.offer(Right(3)) shouldBe CollectorReceipt.LateAfterCompletion(expected = 2)
-    c.offer(Left(new IllegalStateException("late"))) shouldBe CollectorReceipt.LateAfterCompletion(expected = 2)
-    c.received shouldBe 2
-    c.successes shouldBe Seq(1, 2)
-    c.failures shouldBe empty
+    c.offer(Right(3)) shouldBe CollectorReceipt.LateAfterCompletion(received = 3, expected = 2)
+    c.offer(Left(late)) shouldBe CollectorReceipt.LateAfterCompletion(received = 4, expected = 2)
+    c.received shouldBe 4
+    c.successes shouldBe Seq(1, 2, 3)
+    c.failures shouldBe Seq(late)
   }
 
-  it should "map every receipt onto the SendResult that succeed and fail answer" in {
+  it should "map every receipt onto Enqueued for succeed and fail" in {
     CollectorReceipt.Collected(received = 1, expected = 2).sendResult shouldBe SendResult.Enqueued
     CollectorReceipt.Completed(expected = 2).sendResult shouldBe SendResult.Enqueued
     CollectorReceipt.LateAfterTimeout(received = 2, expected = 2).sendResult shouldBe SendResult.Enqueued
-    CollectorReceipt.LateAfterCompletion(expected = 2).sendResult shouldBe SendResult.RejectedFull
+    CollectorReceipt.LateAfterCompletion(received = 3, expected = 2).sendResult shouldBe SendResult.Enqueued
   }
 
   it should "mark replies after a timed-out wait as late while still counting them" in {
@@ -136,7 +136,7 @@ class CollectorSpec extends AnyFlatSpec with Matchers {
     c.succeed(3) shouldBe SendResult.Enqueued
     c.isDone shouldBe true
     c.replies shouldBe Seq(Right(1), Right(2), Right(3))
-    c.offer(Right(4)) shouldBe CollectorReceipt.LateAfterCompletion(expected = 3)
+    c.offer(Right(4)) shouldBe CollectorReceipt.LateAfterCompletion(received = 4, expected = 3)
   }
 
   it should "not mark replies late after a nonpositive poll" in {

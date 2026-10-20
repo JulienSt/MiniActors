@@ -124,7 +124,7 @@ trait ScopedSignalContract extends AnyFunSuite {
 
   private def withFailedSetup(reachNewGuard: Boolean): Unit = {
     val system = createScopedSystem()
-    val cleanup = Collector[String](if (reachNewGuard) 2 else 1)
+    val cleanup = Collector[String](1)
     val outer = Collector[String](1)
     val cause = new LinkageError("actual scoped setup failure")
     val next = Behavior.initialize[String](_ => throw cause)
