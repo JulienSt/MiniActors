@@ -4,6 +4,7 @@ package com.julienstengel.miniactors
 
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
+import scala.util.Success
 
 class CollectorSpec extends AnyFlatSpec with Matchers {
 
@@ -77,17 +78,72 @@ class CollectorSpec extends AnyFlatSpec with Matchers {
     c.replies shouldBe Seq(Right("ok1"), Left(err), Right("ok2"))
   }
 
-  // --- Overflow (more replies than expected) ---
+  // --- Late replies after `expected` ---
 
-  it should "accept more replies than expected" in {
+  it should "refuse replies after expected with RejectedFull and keep the completed replies" in {
     val c = Collector[Int](1)
-    c.succeed(1)
+    c.succeed(1) shouldBe SendResult.Enqueued
     c.isDone shouldBe true
 
-    c.succeed(2)
-    c.received shouldBe 2
+    c.succeed(2) shouldBe SendResult.RejectedFull
+    c.fail(new IllegalStateException("late")) shouldBe SendResult.RejectedFull
+    c.received shouldBe 1
     c.isDone shouldBe true
+    c.replies shouldBe Seq(Right(1))
+  }
+
+  // --- Receipts ---
+
+  "offer" should "tell the first, intermediate and completing reply apart" in {
+    val c = Collector[Int](3)
+    val error = new RuntimeException("second")
+    c.offer(Right(1)) shouldBe CollectorReceipt.Collected(received = 1, expected = 3)
+    c.offer(Left(error)) shouldBe CollectorReceipt.Collected(received = 2, expected = 3)
+    c.offer(Right(3)) shouldBe CollectorReceipt.Completed(expected = 3)
+    c.replies shouldBe Seq(Right(1), Left(error), Right(3))
+  }
+
+  it should "report the only reply of a single-reply collector as completing" in {
+    val c = Collector[String](1)
+    c.offer(Right("only")) shouldBe CollectorReceipt.Completed(expected = 1)
+    c.isDone shouldBe true
+  }
+
+  it should "report a write after expected as LateAfterCompletion without storing it" in {
+    val c = Collector[Int](2)
+    c.offer(Right(1)) shouldBe CollectorReceipt.Collected(received = 1, expected = 2)
+    c.offer(Right(2)) shouldBe CollectorReceipt.Completed(expected = 2)
+    c.offer(Right(3)) shouldBe CollectorReceipt.LateAfterCompletion(expected = 2)
+    c.offer(Left(new IllegalStateException("late"))) shouldBe CollectorReceipt.LateAfterCompletion(expected = 2)
+    c.received shouldBe 2
     c.successes shouldBe Seq(1, 2)
+    c.failures shouldBe empty
+  }
+
+  it should "map every receipt onto the SendResult that succeed and fail answer" in {
+    CollectorReceipt.Collected(received = 1, expected = 2).sendResult shouldBe SendResult.Enqueued
+    CollectorReceipt.Completed(expected = 2).sendResult shouldBe SendResult.Enqueued
+    CollectorReceipt.LateAfterTimeout(received = 2, expected = 2).sendResult shouldBe SendResult.Enqueued
+    CollectorReceipt.LateAfterCompletion(expected = 2).sendResult shouldBe SendResult.RejectedFull
+  }
+
+  it should "mark replies after a timed-out wait as late while still counting them" in {
+    val c = Collector[Int](3)
+    c.offer(Right(1)) shouldBe CollectorReceipt.Collected(received = 1, expected = 3)
+    // JavaScript refuses a pending blocking wait instead of timing out; only a real timeout makes later replies late.
+    assume(c.hasCompleted(10L) == Success(false))
+    c.offer(Right(2)) shouldBe CollectorReceipt.LateAfterTimeout(received = 2, expected = 3)
+    c.succeed(3) shouldBe SendResult.Enqueued
+    c.isDone shouldBe true
+    c.replies shouldBe Seq(Right(1), Right(2), Right(3))
+    c.offer(Right(4)) shouldBe CollectorReceipt.LateAfterCompletion(expected = 3)
+  }
+
+  it should "not mark replies late after a nonpositive poll" in {
+    val c = Collector[Int](2)
+    c.hasCompleted(0L) shouldBe Success(false)
+    c.offer(Right(1)) shouldBe CollectorReceipt.Collected(received = 1, expected = 2)
+    c.offer(Right(2)) shouldBe CollectorReceipt.Completed(expected = 2)
   }
 
   // --- Single worker ---

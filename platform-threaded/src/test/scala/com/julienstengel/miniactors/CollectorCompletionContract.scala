@@ -74,11 +74,33 @@ trait CollectorCompletionContract extends AnyFlatSpec with Matchers {
     collector.succeed(1) shouldBe SendResult.Enqueued
     collector.hasCompleted(20L) shouldBe Success(false)
     collector.replies shouldBe Seq(Right(1))
-    collector.fail(error) shouldBe SendResult.Enqueued
+    collector.offer(Left(error)) shouldBe CollectorReceipt.LateAfterTimeout(received = 2, expected = 2)
     collector.hasCompleted(0L) shouldBe Success(true)
     collector.replies shouldBe Seq(Right(1), Left(error))
-    collector.succeed(3) shouldBe SendResult.Enqueued
-    collector.replies shouldBe Seq(Right(1), Left(error), Right(3))
+    collector.succeed(3) shouldBe SendResult.RejectedFull
+    collector.replies shouldBe Seq(Right(1), Left(error))
+  }
+
+  it should "hand exactly one concurrent reply the Completed receipt and refuse the rest" in {
+    val collector = Collector[Int](3)
+    val start = new CountDownLatch(1)
+    val receipts = new AtomicReference(Vector.empty[CollectorReceipt])
+    val repliers = Vector.tabulate(8) { index =>
+      new Thread(() => {
+        start.await()
+        val receipt = collector.offer(Right(index))
+        val _ = receipts.updateAndGet(_ :+ receipt)
+      }, s"collector-replier-$index")
+    }
+    repliers.foreach(_.start())
+    start.countDown()
+    repliers.foreach(_.join(2000L))
+    repliers.exists(_.isAlive) shouldBe false
+    val observed = receipts.get()
+    observed.count(_ == CollectorReceipt.Completed(expected = 3)) shouldBe 1
+    observed.count(_ == CollectorReceipt.LateAfterCompletion(expected = 3)) shouldBe 5
+    observed.collect { case CollectorReceipt.Collected(received, _) => received }.sorted shouldBe Vector(1, 2)
+    collector.received shouldBe 3
   }
 
   it should "wake every waiter when an actual failure reply completes the collector" in {

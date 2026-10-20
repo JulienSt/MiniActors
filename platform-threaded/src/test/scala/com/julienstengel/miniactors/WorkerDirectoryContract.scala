@@ -367,7 +367,8 @@ trait WorkerDirectoryContract extends AnyFunSuite {
       assert(directory.sendAdmin(address, "closed-admin") == SendResult.RejectedStopped)
       assert(system.replaceBehavior(worker, Behavior.receiveMessage[String](_ => Behavior.same)) == 0)
       assert(worker.awaitCompletion(2000L).contains(WorkerCompletion.TerminalProcessed))
-      assert(events.successes.toVector == Vector("block", "admin", "one", "two", "terminal"))
+      // `events` holds its four expected replies; the terminal message's processing is the TerminalProcessed completion.
+      assert(events.successes.toVector == Vector("block", "admin", "one", "two"))
       assert(!system.hasTerminated(0L))
     }
   }
