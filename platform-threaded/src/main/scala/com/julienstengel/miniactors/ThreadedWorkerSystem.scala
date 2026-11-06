@@ -356,6 +356,15 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
   }
 
   private def spawnFnForPool(pool: P): SpawnFunction = new SpawnFunction {
+    /** Spawn a child on this system's pool, failing like any spawn once the system is shut down.
+      *
+      * @param name worker name used in diagnostics
+      * @param behavior initial behavior of the child
+      * @param capacity mailbox capacity of the child
+      * @param overflowPolicy what the child's mailbox does when it is full
+      * @param failureHandler decides how a failure inside the child is handled
+      * @return reference to the started child
+      */
     def apply[B](
         name: String,
         behavior: Behavior[B],
@@ -388,6 +397,7 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
     */
   private def beginPoolShutdown(): Thread = {
     val thread = new Thread {
+      /** Wait for every cell's serial stop, then shut the pools down; a blocked handler delays this thread, never interrupts. */
       override def run(): Unit = {
         val _ = hasAllCellsStopped(Long.MaxValue)
         allPools.get().foreach(_.shutdown())

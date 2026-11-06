@@ -72,6 +72,11 @@ private[miniactors] class ThreadedWorkerCell[A](
     def executeCaptured[B](ticket: CaptureTicket)(operation: () => B): Either[CaptureExecutionRefusal, B] =
       captureAdmission.execute(ticket)(operation)
 
+    /** Admit an ordinary message under the admission lock and schedule the cell.
+      *
+      * @param msg message to enqueue
+      * @return `RejectedStopped` once the cell stops or drains, otherwise the mailbox's own admission result
+      */
     def send(msg: A): SendResult = Locks.runLocked(admissionLock) {
       if (stopped.get() || draining.get() || stopping.get()) {
         SendResult.RejectedStopped
@@ -84,6 +89,11 @@ private[miniactors] class ThreadedWorkerCell[A](
       }
     }
 
+    /** Queue a control message ahead of ordinary mail; it bypasses the mailbox capacity.
+      *
+      * @param msg control message to queue
+      * @return `RejectedStopped` once the cell stops or drains, otherwise `Enqueued`
+      */
     def sendAdmin(msg: A): SendResult = Locks.runLocked(admissionLock) {
       if (stopped.get() || draining.get() || stopping.get()) {
         SendResult.RejectedStopped
@@ -95,6 +105,11 @@ private[miniactors] class ThreadedWorkerCell[A](
       }
     }
 
+    /** Stage a behavior that the next batch installs before it handles further mail.
+      *
+      * @param newBehavior behavior to install
+      * @return 1 when staged, 0 when the cell already stops or drains
+      */
     def installReplacement(newBehavior: Behavior[A]): Int = Locks.runLocked(admissionLock) {
       if (stopped.get() || draining.get() || stopping.get()) {
         0
@@ -105,6 +120,11 @@ private[miniactors] class ThreadedWorkerCell[A](
       }
     }
 
+    /** Admit a last message and start draining, so nothing ordinary is admitted after it.
+      *
+      * @param msg terminal message
+      * @return `RejectedStopped` once stopping, `RejectedFull` for a full mailbox, otherwise the mailbox's admission result
+      */
     override def sealWithTerminal(msg: A): SendResult = Locks.runLocked(admissionLock) {
       if (stopped.get() || draining.get() || stopping.get()) {
         SendResult.RejectedStopped
@@ -143,6 +163,15 @@ private[miniactors] class ThreadedWorkerCell[A](
     def workerName: String = ThreadedWorkerCell.this.workerName
     def workerIndex: Int = ThreadedWorkerCell.this.workerIndex
     def groupDispatcher: Option[Dispatcher[A]] = dispatcherLookup()
+    /** Spawn a child through the owning system, so the child shares its pool and shutdown.
+      *
+      * @param name worker name used in diagnostics
+      * @param behavior initial behavior of the child
+      * @param capacity mailbox capacity of the child
+      * @param overflowPolicy what the child's mailbox does when it is full
+      * @param failureHandler decides how a failure inside the child is handled
+      * @return reference to the started child
+      */
     def spawn[B](
         name: String,
         behavior: Behavior[B],

@@ -37,6 +37,7 @@ private[miniactors] class ThreadedScheduler(waits: ThreadedWaits,
   private val condition: Condition = lock.newCondition()
 
   private val timerThread: Thread = new Thread {
+    /** Fire due timers until the scheduler stops; a stop wakes the wait, so the thread ends without an interrupt. */
     override def run(): Unit = {
       ThreadedWorkerDebug.log("scheduler/thread", "phase=start")
       val _ = hasStoppedCleanly()

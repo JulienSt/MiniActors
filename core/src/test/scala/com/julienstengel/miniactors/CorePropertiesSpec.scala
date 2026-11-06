@@ -88,6 +88,21 @@ class CorePropertiesSpec extends AnyFlatSpec with Matchers with ScalaCheckProper
     }
   }
 
+  "xorShift" should "spread its sequence with the SplitMix64 finalizer" in {
+    val picker = WorkerPicker.xorShift
+    Seq.fill(6)(picker.pick(1000003)) shouldBe Seq(0, 477455, 596936, 638506, 285047, 367422)
+  }
+
+  "threadSticky" should "return one worker for a whole burst, then start a new burst" in {
+    forAll(Gen.choose(1, 16), Gen.choose(1, 64)) { (burstSize, workerCount) =>
+      val picker = WorkerPicker.threadSticky(burstSize)
+      val first  = Seq.fill(burstSize)(picker.pick(workerCount))
+      first.distinct should have size 1
+      val second = Seq.fill(burstSize)(picker.pick(workerCount))
+      second.distinct should have size 1
+    }
+  }
+
   "every picker" should "stay inside [0, workerCount) for every group size" in {
     val pickers = Seq(
       WorkerPicker.roundRobin,
