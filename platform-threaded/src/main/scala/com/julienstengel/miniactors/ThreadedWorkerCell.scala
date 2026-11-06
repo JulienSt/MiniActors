@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicReference}
 import java.util.concurrent.locks.ReentrantLock
 import scala.annotation.tailrec
 import scala.util.Try
-import scala.util.control.Exception.{catching, catchingPromiscuously, nonFatalCatch}
+import scala.util.control.Exception.{Catch, catching, catchingPromiscuously, nonFatalCatch}
 
 /** Pool-scheduled worker cell for the threaded runtime.
   *
@@ -39,6 +39,14 @@ private[miniactors] class ThreadedWorkerCell[A](
 
   private val scheduled: AtomicBoolean = new AtomicBoolean(false)
   private val terminalFailures = nonFatalCatch[Nothing].or(catching[Nothing](classOf[LinkageError]))
+  // A cell left scheduled after an escaping cause could never stop. The rethrow predicate is the one hook that sees
+  // that cause and still lets it propagate: it stops the cell, settling its admitted requests, and always rethrows.
+  private val stopOnEscape = new Catch[Nothing](PartialFunction.empty, None, escaped => {
+    val _ = completion.recordFailure(escaped)
+    catchingPromiscuously(classOf[Throwable]).withTry(doStop()).failed
+      .foreach(cleanup => if (cleanup ne escaped) escaped.addSuppressed(cleanup))
+    true
+  })
   private val initialized: AtomicBoolean = new AtomicBoolean(false)
   private val admissionLock: ReentrantLock = new ReentrantLock()
   private val captureCustody = new ThreadedCaptureCustody
@@ -51,6 +59,7 @@ private[miniactors] class ThreadedWorkerCell[A](
   private val adminQueue: ConcurrentLinkedQueue[A] = new ConcurrentLinkedQueue[A]()
   private val pendingBehavior: AtomicReference[Option[Behavior[A]]] =
     new AtomicReference(None)
+  private val requests = new ThreadedRequestLedger[A](admissionLock)
 
   private val captureAdmission = new ThreadedCaptureAdmission[A](mailbox, admissionLock, captureCustody,
     () => stopped.get() || draining.get() || stopping.get(), () => trySchedule())
@@ -67,7 +76,7 @@ private[miniactors] class ThreadedWorkerCell[A](
       if (stopped.get() || draining.get() || stopping.get()) {
         SendResult.RejectedStopped
       } else {
-        val result = mailbox.enqueue(msg)
+        val result = requests.admit(msg, mailbox.enqueue(msg))
         if (result == SendResult.Enqueued || result == SendResult.DroppedByPolicy) {
           trySchedule()
         }
@@ -80,6 +89,7 @@ private[miniactors] class ThreadedWorkerCell[A](
         SendResult.RejectedStopped
       } else {
         adminQueue.add(msg)
+        val _ = requests.admit(msg, SendResult.Enqueued)
         trySchedule()
         SendResult.Enqueued
       }
@@ -101,7 +111,7 @@ private[miniactors] class ThreadedWorkerCell[A](
       } else if (mailbox.isFull) {
         SendResult.RejectedFull
       } else {
-        val result = mailbox.enqueue(msg)
+        val result = requests.admit(msg, mailbox.enqueue(msg))
         if (result == SendResult.Enqueued) {
           terminalRemaining.set(Some(mailbox.size))
           draining.set(true)
@@ -154,10 +164,11 @@ private[miniactors] class ThreadedWorkerCell[A](
     * this is the one deliberately `Unit`-returning entry point; the batch
     * outcome lives in `runBatch`'s count. Linkage failures, including failed
     * class initialization, stop this cell without invoking its restart policy.
-    * Their original cause is retained in the terminal completion.
+    * Their original cause is retained in the terminal completion. Any other
+    * escaping throwable stops the cell the same way, then propagates.
     */
   def run(): Unit = {
-    val _ = terminalFailures.withTry(runBatch()).fold(failure => { completion.recordFailure(failure); doStop() }, identity)
+    val _ = stopOnEscape(terminalFailures.withTry(runBatch()).fold(failure => { completion.recordFailure(failure); doStop() }, identity))
   }
 
   /** Stop immediately, discarding queued messages. Returns 1 if this call
@@ -300,6 +311,7 @@ private[miniactors] class ThreadedWorkerCell[A](
   private def processMessage(msg: A): Int = {
     terminalFailures.withTry(dispatchToBehavior(msg)).fold(
       failure => {
+        requests.release(msg).foreach(_.fail(failure))
         if (state.get().committed.isDefined) {
           val _ = msg.asInstanceOf[CommittedRequest[?, ?]].notApplied(failure)
         }
@@ -308,7 +320,13 @@ private[miniactors] class ThreadedWorkerCell[A](
           case _ => handleFailure(failure)
         }
       },
-      next => interpretResult(next),
+      next => {
+        val replies = requests.release(msg)
+        if (next eq Behavior.UnhandledMarker) {
+          replies.foreach(_.fail(new IllegalStateException(s"Worker $workerName did not handle the request")))
+        }
+        interpretResult(next)
+      },
     )
   }
 
@@ -481,9 +499,9 @@ private[miniactors] class ThreadedWorkerCell[A](
       (discardedTickets ++ unavailable).distinct.foreach(_.publishEvidence())
       scopes.foreach(_.signalCleanup())
       val _ = completion.publish(terminalDequeued.get()) { outcome =>
-        if (state.get().committed.isDefined) {
+        requests.failOutstanding(workerName, outcome) + (if (state.get().committed.isDefined) {
           discarded.map(message => message.asInstanceOf[CommittedRequest[?, ?]].discarded(outcome)).sum
-        } else 0
+        } else 0)
       }
       1
     } else {

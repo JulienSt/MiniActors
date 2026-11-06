@@ -39,6 +39,10 @@ object ReplyRef {
     * a Try. Refusal or any sender failure, including a thrown fatal cause,
     * completes the returned computation; admission waits for the recipient's reply.
     * Actor failures retain their original cause, including fatal throwables.
+    * A threaded worker that admits the request during `send` settles it when
+    * its handler throws (with that cause), leaves it unhandled, or the worker
+    * stops before handling it (with the stop's cause); a handler that returns
+    * normally owns the reply.
     * Both reply channels remain explicit Try values in the completed Future.
     *
     * @param send delivers a request carrying the supplied reply address and returns admission or its exact failure
@@ -47,7 +51,12 @@ object ReplyRef {
     */
   def request[A](send: ReplyRef[A] => Try[SendResult]): Future[Try[A]] = {
     val response = Promise[Try[A]]()
-    catchingPromiscuously(classOf[Throwable]).withTry(send(futureReply(response))).flatten match {
+    val reply = futureReply(response)
+    val outer = admitting.get()
+    admitting.set(reply)
+    val admission = catchingPromiscuously(classOf[Throwable]).withTry(send(reply)).flatten
+    admitting.set(outer)
+    admission match {
       case Success(SendResult.Enqueued) => ()
       case Success(refused) =>
         val _ = response.trySuccess(Failure(new IllegalStateException(s"Actor request was refused: $refused")))
@@ -56,6 +65,12 @@ object ReplyRef {
     }
     response.future
   }
+
+  /** Reply of the `request` whose send runs on this thread, null outside one; workers bind it to the messages they admit. */
+  private val admitting = new ThreadLocal[ReplyRef[Nothing]]
+
+  /** @return the reply a message admitted on this thread right now carries for settlement, if any */
+  private[miniactors] def admittingReply: Option[ReplyRef[Nothing]] = Option(admitting.get())
 
   /** Complete the request at most once; later replies observe a closed channel. */
   private def futureReply[A](response: Promise[Try[A]]): ReplyRef[A] = new ReplyRef[A] {
