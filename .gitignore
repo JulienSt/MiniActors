@@ -7,3 +7,6 @@ project/metals.sbt
 project/project/metals.sbt
 *.class
 *.log
+
+# Local scratch data, probe logs and test temp files of agent sessions
+.tmp/
