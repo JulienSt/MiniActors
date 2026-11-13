@@ -161,7 +161,7 @@ object Collector {
         val budget = math.min(timeoutMillis, Long.MaxValue / 1000000L)
         interruptions.withTry(CollectorAwait.hasCompleted(completion.future, budget)).flatten
           .map(_ => isDone).recoverWith {
-            case _: TimeoutException => Success(recordTimeout())
+            case _: TimeoutException => Success(hasCompletedBeforeTimeout())
             case error: InterruptedException =>
               Thread.currentThread().interrupt()
               Failure(error)
@@ -174,11 +174,11 @@ object Collector {
       * @return whether the collector completed before the timeout was recorded
       */
     @tailrec
-    private def recordTimeout(): Boolean = {
+    private def hasCompletedBeforeTimeout(): Boolean = {
       val current = ledger.get()
       if (current.replies.size >= expected) true
       else if (current.timedOut || ledger.compareAndSet(current, current.copy(timedOut = true))) false
-      else recordTimeout()
+      else hasCompletedBeforeTimeout()
     }
   }
 
