@@ -26,17 +26,16 @@ private[miniactors] class ThreadedWorkerPool(val throughput: Int, threadCount: I
 
   private val threads: Array[Thread] =
     Array.tabulate(threadCount) { idx =>
-      val thread = new Thread {
-        /** Run queued worker batches until a stop task arrives; a task that fails non-fatally is contained, so the thread keeps
-          * serving.
-          */
-        override def run(): Unit = {
+      // Runs queued worker batches until a stop task arrives; a task that fails non-fatally is contained, so the thread keeps
+      // serving.
+      val thread = new Thread(
+        (() => {
           ThreadedWorkerDebug.log("pool/thread", s"name=miniactors-pool-$idx phase=start")
           val ranTasks = poolLoop()
           ThreadedWorkerDebug.log("pool/thread", s"name=miniactors-pool-$idx phase=stop tasks=$ranTasks")
-        }
-      }
-      thread.setName(s"miniactors-pool-$idx")
+        }): Runnable,
+        s"miniactors-pool-$idx"
+      )
       thread.setDaemon(true)
       thread
     }

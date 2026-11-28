@@ -355,6 +355,10 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
     cell.ref
   }
 
+  /** Bind a spawn function to one pool, so a child spawned through a cell's context lands on its parent's pool.
+    * @param pool pool every child spawned through the result runs on
+    * @return spawn function for the cells of that pool
+    */
   private def spawnFnForPool(pool: P): SpawnFunction = new SpawnFunction {
     /** Spawn a child on this system's pool, failing like any spawn once the system is shut down.
       *
@@ -396,14 +400,14 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
     * @return thread started to finish the shutdown
     */
   private def beginPoolShutdown(): Thread = {
-    val thread = new Thread {
-      /** Wait for every cell's serial stop, then shut the pools down; a blocked handler delays this thread, never interrupts. */
-      override def run(): Unit = {
+    // Waits for every cell's serial stop, then shuts the pools down; a blocked handler delays this thread, never interrupts.
+    val thread = new Thread(
+      (() => {
         val _ = hasAllCellsStopped(Long.MaxValue)
         allPools.get().foreach(_.shutdown())
-      }
-    }
-    thread.setName("miniactors-shutdown")
+      }): Runnable,
+      "miniactors-shutdown"
+    )
     thread.setDaemon(true)
     shutdownThread.set(Some(thread))
     thread.start()

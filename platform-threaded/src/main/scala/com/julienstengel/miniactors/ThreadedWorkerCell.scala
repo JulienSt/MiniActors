@@ -64,6 +64,9 @@ private[miniactors] class ThreadedWorkerCell[A](
   private val captureAdmission = new ThreadedCaptureAdmission[A](mailbox, admissionLock, captureCustody,
     () => stopped.get() || draining.get() || stopping.get(), () => trySchedule())
 
+  /** The cell's own handle: every ordinary, captured and administrative send is admitted under the admission lock, and a
+    * behavior replacement is applied at the next batch boundary.
+    */
   val ref: CaptureWorkerRef[A] = new CaptureWorkerRef[A] with BehaviorReplaceable[A] {
     def captureBoundary(ticket: CaptureTicket): Option[CaptureBinding] = captureAdmission.boundary(ticket)
     def sendCaptured(message: A, ticket: CaptureTicket): Option[SendResult] = captureAdmission.admit(message, ticket)
@@ -157,6 +160,7 @@ private[miniactors] class ThreadedWorkerCell[A](
   def committedRef[C, S, R]: CommittedWorkerRef[C, S, R] =
     new ThreadedCommittedRef[A, C, S, R](ref, () => state.get().committed.get)
 
+  /** The context handed to this cell's behavior: its own handle, the system's scheduler and spawns through the owning system. */
   private val ctx: WorkerContext[A] = new WorkerContext[A] {
     def self: WorkerRef[A] = ref
     def scheduler: Scheduler = nativeScheduler
