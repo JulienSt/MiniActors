@@ -28,6 +28,16 @@ abstract class ThreadedWorkerSystemContract[C, P <: ThreadedWorkerPool] extends 
     }
   }
 
+  "The worker registry" should "forget workers that stopped once the next worker spawns" in withSystem() { system =>
+    val shortLived = (1 to 50).map { index =>
+      system.spawnSingle(s"short-$index", 4, OverflowPolicy.RejectNew, Behavior.receiveMessage[String](_ => Behavior.stopped))
+    }
+    shortLived.foreach(_.sealWithTerminal("done") shouldBe SendResult.Enqueued)
+    shortLived.foreach(_.awaitCompletion(5000) shouldBe Some(WorkerCompletion.TerminalProcessed))
+    system.spawnSingle("next", 4, OverflowPolicy.RejectNew, Behavior.receiveMessage[String](_ => Behavior.same))
+    system.measureRegistrySize shouldBe 1
+  }
+
   "Terminal sealing" should "deliver accepted FIFO messages and close every admission lane" in withSystem() { system =>
     val received = new java.util.concurrent.ConcurrentLinkedQueue[String]()
     val ref = system.spawnSingle("sealed", 64, OverflowPolicy.RejectNew,

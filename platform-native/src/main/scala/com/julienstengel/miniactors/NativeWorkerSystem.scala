@@ -16,7 +16,7 @@ class NativeWorkerSystem private[miniactors] (defaultPoolConfig: NativePoolConfi
     deferStart: Boolean, startThread: Thread => Unit)
     extends ThreadedWorkerSystem[NativePoolConfig, NativeWorkerPool](
       defaultPoolConfig, config => new NativeWorkerPool(config), new NativeScheduler(false, startThread),
-      Some(new NativeWorkerPool(defaultPoolConfig, false, startThread))) {
+      Some(new NativeWorkerPool(defaultPoolConfig, false, startThread)), keepsStoppedCells = deferStart) {
 
   /** Construct the ordinary immediately running Native system. */
   def this(defaultPoolConfig: NativePoolConfig = NativePoolConfig()) =

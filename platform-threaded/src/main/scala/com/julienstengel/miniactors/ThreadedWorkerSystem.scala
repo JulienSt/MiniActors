@@ -9,14 +9,19 @@ import scala.util.Try
 import scala.util.control.Exception.catchingPromiscuously
 
 /** Worker system for the threaded runtime: one shared scheduler thread, one
-  * default batch pool (more can be created), and an atomic registry of every
-  * spawned cell so shutdown can drain or stop the whole population.
+  * default batch pool (more can be created), and an atomic registry of the
+  * spawned cells so shutdown can drain or stop the whole population. A
+  * registration drops cells that already stopped, so a long-running system
+  * that spawns short-lived workers keeps a bounded registry. A scoped system
+  * keeps every cell instead, because its closing receipt lists each worker's
+  * completion.
   */
 private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
     defaultPoolConfig: C,
     makePool: C => P,
     private val nativeScheduler: ThreadedScheduler,
     preparedDefaultPool: Option[P] = None,
+    keepsStoppedCells: Boolean = false,
 ) extends WorkerSystem {
 
   private val shutdownFlag: AtomicBoolean = new AtomicBoolean(false)
@@ -68,6 +73,11 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
     */
   private[miniactors] def readFencedCompletions: Vector[WorkerCompletion] =
     allCells.get().iterator.flatMap(_.ref.pollCompletion).toVector
+
+  /** Count the cells the registry still holds, so a long-running system can prove it does not keep workers that stopped.
+    * @return number of registered cells
+    */
+  private[miniactors] def measureRegistrySize: Int = allCells.get().size
 
   /** Hand out a prewarmed RejectNew mailbox for latency-sensitive spawns. */
   def createPrewarmedMailbox[A](capacity: Int): Mailbox[A] = {
@@ -346,7 +356,7 @@ private[miniactors] class ThreadedWorkerSystem[C, P <: ThreadedWorkerPool](
   }
 
   private def register[A](cell: ThreadedWorkerCell[A]): ThreadedWorkerCell[A] = {
-    val _ = allCells.updateAndGet(cell :: _)
+    val _ = allCells.updateAndGet(cells => cell :: (if (keepsStoppedCells) cells else cells.filterNot(_.isStopped)))
     cell
   }
 
